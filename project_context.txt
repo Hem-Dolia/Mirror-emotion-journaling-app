@@ -1,0 +1,204 @@
+PROJECT CONTEXT: MIRROR EMOTION JOURNALING APP
+
+================================================================================
+1. DIRECTORY TREE (High-Level Structure)
+================================================================================
+Mirror/
+├── .gitignore
+├── README.md
+├── Backend/
+│   ├── app.py                     # Backend API Entry Point (FastAPI)
+│   ├── requirements.txt           # Backend Dependencies
+│   ├── model/
+│   │   ├── __init__.py
+│   │   └── emotion_analyzer.py    # Emotion Analysis ML Model logic
+│   ├── utils/
+│   │   └── reflection_generator.py # Prompt / reflection generation utilities
+│   └── venv/                      # Python Virtual Environment (Contents Omitted)
+└── Frontend/
+    └── mirror-frontend-ts/
+        ├── .gitignore
+        ├── eslint.config.js
+        ├── index.html
+        ├── package.json           # Frontend Dependencies and Scripts
+        ├── README.md
+        ├── tsconfig.app.json
+        ├── tsconfig.json
+        ├── tsconfig.node.json
+        ├── vite.config.ts
+        ├── node_modules/          # Node Dependencies (Contents Omitted)
+        └── src/
+            ├── App.css
+            ├── App.tsx            # Main Frontend Router component
+            ├── index.css
+            ├── main.tsx           # Frontend Application Entry Point
+            ├── vite-env.d.ts
+            ├── assets/
+            │   └── react.svg
+            ├── components/
+            │   └── JournalInput.tsx
+            └── pages/
+                ├── Home.tsx
+                ├── Journal.tsx
+                ├── Reflect.tsx
+                └── Vent.tsx
+
+
+================================================================================
+2. DEPENDENCIES
+================================================================================
+
+--------------------------------------------------------------------------------
+File: Backend/requirements.txt
+--------------------------------------------------------------------------------
+annotated-types==0.7.0
+anyio==4.9.0
+certifi==2025.6.15
+charset-normalizer==3.4.2
+click==8.2.1
+colorama==0.4.6
+fastapi==0.115.13
+filelock==3.18.0
+fsspec==2025.5.1
+h11==0.16.0
+huggingface-hub==0.33.0
+idna==3.10
+Jinja2==3.1.6
+MarkupSafe==3.0.2
+mpmath==1.3.0
+networkx==3.5
+numpy==2.3.1
+packaging==25.0
+pydantic==2.11.7
+pydantic_core==2.33.2
+python-multipart==0.0.20
+PyYAML==6.0.2
+regex==2024.11.6
+requests==2.32.4
+safetensors==0.5.3
+setuptools==80.9.0
+sniffio==1.3.1
+starlette==0.46.2
+sympy==1.14.0
+tokenizers==0.21.2
+torch==2.7.1
+tqdm==4.67.1
+transformers==4.52.4
+typing-inspection==0.4.1
+typing_extensions==4.14.0
+urllib3==2.5.0
+uvicorn==0.34.3
+
+--------------------------------------------------------------------------------
+File: Frontend/mirror-frontend-ts/package.json
+--------------------------------------------------------------------------------
+{
+  "name": "mirror-frontend-ts",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "eslint .",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@chakra-ui/react": "^2.8.1",
+    "@emotion/react": "^11.11.1",
+    "@emotion/styled": "^11.11.0",
+    "axios": "^1.10.0",
+    "framer-motion": "^10.12.16",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-router-dom": "^7.6.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.29.0",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^4.5.2",
+    "eslint": "^9.29.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-refresh": "^0.4.20",
+    "globals": "^16.2.0",
+    "typescript": "~5.8.3",
+    "typescript-eslint": "^8.34.1",
+    "vite": "^7.0.0"
+  }
+}
+
+
+================================================================================
+3. ENTRY POINTS
+================================================================================
+
+--------------------------------------------------------------------------------
+File: Backend/app.py (Backend Entry Point)
+--------------------------------------------------------------------------------
+from fastapi import FastAPI
+from pydantic import BaseModel
+from model.emotion_analyzer import analyze_emotion
+from utils.reflection_generator import generate_reflection
+from fastapi.middleware.cors import CORSMiddleware
+
+class TextInput(BaseModel):
+    text: str
+
+app = FastAPI()
+
+# Allow frontend to connect
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # For dev; restrict in prod
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.post("/analyze")
+def analyze(input: TextInput):
+    emotions = analyze_emotion(input.text)
+    reflection = generate_reflection(emotions[0]["label"])
+    return {"emotions": emotions[:3], "reflection": reflection}
+
+--------------------------------------------------------------------------------
+File: Frontend/mirror-frontend-ts/src/main.tsx (Frontend Bootstrap Entry Point)
+--------------------------------------------------------------------------------
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import App from './App';
+import { ChakraProvider } from '@chakra-ui/react';
+import { BrowserRouter } from 'react-router-dom';
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <ChakraProvider>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </ChakraProvider>
+  </React.StrictMode>
+);
+
+--------------------------------------------------------------------------------
+File: Frontend/mirror-frontend-ts/src/App.tsx (Frontend Router & Component Entry Point)
+--------------------------------------------------------------------------------
+import { Routes, Route } from 'react-router-dom';
+import Home from './pages/Home';
+import Journal from './pages/Journal';
+import Reflect from './pages/Reflect';
+import Vent from './pages/Vent';
+
+function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<Home />} />
+      <Route path="/journal" element={<Journal />} />
+      <Route path="/reflect" element={<Reflect />} />
+      <Route path="/vent" element={<Vent />} />
+    </Routes>
+  );
+}
+
+export default App;

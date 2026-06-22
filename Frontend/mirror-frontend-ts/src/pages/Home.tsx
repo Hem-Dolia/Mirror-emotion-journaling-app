@@ -7,7 +7,7 @@ export default function Home() {
   return (
     <Box minH="100vh" bg="#0e0e0e" color="white" display="flex" justifyContent="center" alignItems="center">
       <VStack spacing={6}>
-        <Heading size="lg">Welcome to MIRROR</Heading>
+        <Heading size="lg">Welcome to Kalachakra</Heading>
         <Button colorScheme="blue" onClick={() => navigate('/journal')}>Start Journaling</Button>
         <Button colorScheme="purple" onClick={() => navigate('/reflect')}>Reflection History</Button>
         <Button colorScheme="red" variant="outline" onClick={() => navigate('/vent')}>Venting Space</Button>
