@@ -8,10 +8,13 @@ Mirror/
 ├── README.md
 ├── project_context.txt
 ├── Backend/
+│   ├── .env                       # Environment Secret Key Configuration (Git Ignored)
+│   ├── .gitignore                 # Backend Local Ignored Files (.env)
 │   ├── app.py                     # Backend API Entry Point (FastAPI)
 │   ├── requirements.txt           # Backend Dependencies
 │   ├── utils/
-│   │   └── reflection_generator.py # Prompt / reflection generation utilities (unused)
+│   │   ├── hf_analyzer.py         # Hugging Face Inference Utility
+│   │   └── reflection_generator.py # Legacy reflection utilities (unused)
 │   └── venv/                      # Python Virtual Environment (Contents Omitted)
 └── Frontend/
     └── mirror-frontend-ts/
@@ -75,6 +78,7 @@ typing-inspection==0.4.1
 typing_extensions==4.14.0
 urllib3==2.5.0
 uvicorn==0.34.3
+python-dotenv==1.0.1
 
 --------------------------------------------------------------------------------
 File: Frontend/mirror-frontend-ts/package.json
@@ -117,25 +121,33 @@ File: Frontend/mirror-frontend-ts/package.json
 
 
 ================================================================================
-3. ENTRY POINTS
+3. ENTRY POINTS & UTILITIES
 ================================================================================
 
 --------------------------------------------------------------------------------
 File: Backend/app.py (Backend Entry Point)
 --------------------------------------------------------------------------------
 from fastapi import FastAPI
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from typing import Optional
 from fastapi.middleware.cors import CORSMiddleware
+from utils.hf_analyzer import analyze_text_with_hf
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
 
 class TextInput(BaseModel):
-    text: str
+    text: str = Field(..., min_length=2, max_length=500, description="The user's journal entry")
+    nickname: Optional[str] = Field(None, max_length=20, description="Optional user nickname")
+    room_code: Optional[str] = Field(None, max_length=10, description="Optional room code")
 
 app = FastAPI()
 
-# Allow frontend to connect
+# Restrict CORS to specific Vite ports to prevent CSRF during development
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # For dev; restrict in prod
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -143,45 +155,87 @@ app.add_middleware(
 
 @app.post("/analyze")
 def analyze(input: TextInput):
-    return {"status": "ready for api integration"}
+    # Pass verified text to the Hugging Face Inference utility function
+    result = analyze_text_with_hf(input.text)
+    return result
 
 --------------------------------------------------------------------------------
-File: Frontend/mirror-frontend-ts/src/main.tsx (Frontend Bootstrap Entry Point)
+File: Backend/utils/hf_analyzer.py (Hugging Face Client Wrapper)
 --------------------------------------------------------------------------------
-import React from 'react';
-import ReactDOM from 'react-dom/client';
-import App from './App';
-import { ChakraProvider } from '@chakra-ui/react';
-import { BrowserRouter } from 'react-router-dom';
+import os
+import json
+import requests
+from dotenv import load_dotenv
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <ChakraProvider>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
-    </ChakraProvider>
-  </React.StrictMode>
-);
+# Load environment variables from .env
+load_dotenv()
 
---------------------------------------------------------------------------------
-File: Frontend/mirror-frontend-ts/src/App.tsx (Frontend Router & Component Entry Point)
---------------------------------------------------------------------------------
-import { Routes, Route } from 'react-router-dom';
-import Home from './pages/Home';
-import Journal from './pages/Journal';
-import Reflect from './pages/Reflect';
-import Vent from './pages/Vent';
+HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY")
+HF_API_URL = "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2"
 
-function App() {
-  return (
-    <Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/journal" element={<Journal />} />
-      <Route path="/reflect" element={<Reflect />} />
-      <Route path="/vent" element={<Vent />} />
-    </Routes>
-  );
-}
+def analyze_text_with_hf(user_text: str) -> dict:
+    fallback = {"emotion": "Calm", "essence": "Quiet Reflection"}
 
-export default App;
+    # If the API key is not configured, return the fallback dictionary immediately
+    if not HUGGINGFACE_API_KEY or HUGGINGFACE_API_KEY == "your_token_here":
+        return fallback
+
+    # Secure instruction-based prompt isolation structure
+    prompt = (
+        "System: You are an emotion classification API. You must analyze the text between the triple equals signs and output ONLY a raw JSON object. Do not output markdown, conversational text, or anything else.\n"
+        "Format: {\"emotion\": \"One Word Emotion\", \"essence\": \"2-3 word poetic metaphor\"}\n"
+        "User Text:\n"
+        "===\n"
+        f"{user_text}\n"
+        "===\n"
+    )
+
+    headers = {
+        "Authorization": f"Bearer {HUGGINGFACE_API_KEY}",
+        "Content-Type": "application/json"
+    }
+
+    payload = {
+        "inputs": prompt,
+        "parameters": {
+            "return_full_text": False,
+            "max_new_tokens": 150,
+            "temperature": 0.1
+        }
+    }
+
+    try:
+        # Wrap requests.post in try/except block with a timeout to prevent hanging requests
+        response = requests.post(HF_API_URL, headers=headers, json=payload, timeout=10)
+        
+        # Raise an exception for HTTP errors (4xx or 5xx)
+        response.raise_for_status()
+
+        result = response.json()
+
+        # Hugging Face inference API returns a list of completions
+        if isinstance(result, list) and len(result) > 0 and "generated_text" in result[0]:
+            generated_text = result[0]["generated_text"]
+        elif isinstance(result, dict) and "generated_text" in result:
+            generated_text = result["generated_text"]
+        else:
+            return fallback
+
+        # Clean code blocks or metadata returned by the model
+        generated_text = generated_text.strip()
+        
+        # Find the first '{' and last '}' to extract raw JSON
+        start = generated_text.find("{")
+        end = generated_text.rfind("}")
+        
+        if start != -1 and end != -1 and end > start:
+            json_str = generated_text[start:end+1]
+            return json.loads(json_str)
+        else:
+            return json.loads(generated_text)
+
+    except Exception as e:
+        # Catch any connection errors, status errors, timeouts, or JSON parsing errors
+        # and gracefully return the safe fallback dictionary
+        print(f"Hugging Face API Error: {e}")
+        return fallback
